@@ -6,9 +6,15 @@ import java.util.List;
 
 public interface FilmStorage {
     List<Film> getAllFilms();
+
     Film getFilmById(int id);
+
     Film createFilm(Film film);
+
     Film updateFilm(Film film);
+
     boolean deleteFilm(int id);
+
     boolean filmExists(int id);
+
 }
