@@ -5,10 +5,7 @@ import org.springframework.stereotype.Component;
 import ru.yandex.practicum.filmorate.exception.NotFoundException;
 import ru.yandex.practicum.filmorate.model.User;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 @Component
 @Slf4j
@@ -53,5 +50,25 @@ public class InMemoryUserStorage implements UserStorage {
     @Override
     public boolean userExists(int id) {
         return users.containsKey(id);
+    }
+
+    @Override
+    public List<User> getUsersByIds(Set<Integer> ids) {
+        log.debug("Получение пользователей по id: {}", ids);
+        return ids.stream()
+                .map(this::getUserById)
+                .toList();
+    }
+
+    @Override
+    public List<User> getCommonFriends(int userId, int otherId) {
+        log.debug("Получение общих друзей пользователей {} и {}", userId, otherId);
+        User user = getUserById(userId);
+        User other = getUserById(otherId);
+
+        Set<Integer> commonIds = new HashSet<>(user.getFriends());
+        commonIds.retainAll(other.getFriends());
+
+        return getUsersByIds(commonIds);
     }
 }

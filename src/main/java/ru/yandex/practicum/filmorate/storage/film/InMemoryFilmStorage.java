@@ -60,4 +60,13 @@ public class InMemoryFilmStorage implements FilmStorage {
     public boolean filmExists(int id) {
         return films.containsKey(id);
     }
+
+    @Override
+    public List<Film> getPopularFilms(int count) {
+        log.debug("Получение {} популярных фильмов из хранилища", count);
+        return films.values().stream()
+                .sorted((f1, f2) -> Integer.compare(f2.getLikes().size(), f1.getLikes().size()))
+                .limit(count)
+                .toList();
+    }
 }

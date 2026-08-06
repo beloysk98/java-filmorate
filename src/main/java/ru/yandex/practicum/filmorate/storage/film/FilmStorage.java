@@ -17,4 +17,6 @@ public interface FilmStorage {
 
     boolean filmExists(int id);
 
+    List<Film> getPopularFilms(int count);
+
 }
