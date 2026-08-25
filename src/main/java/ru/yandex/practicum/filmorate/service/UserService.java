@@ -2,16 +2,23 @@ package ru.yandex.practicum.filmorate.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import ru.yandex.practicum.filmorate.model.Friend;
+import ru.yandex.practicum.filmorate.model.FriendshipStatus;
 import ru.yandex.practicum.filmorate.model.User;
 import ru.yandex.practicum.filmorate.storage.user.UserStorage;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class UserService {
+    @Qualifier("userDbStorage")
     private final UserStorage userStorage;
 
     public User getUserById(int id) {
@@ -53,34 +60,51 @@ public class UserService {
 
     public void addFriend(int userId, int friendId) {
         User user = userStorage.getUserById(userId);
-        User friend = userStorage.getUserById(friendId);
+        userStorage.getUserById(friendId);
 
-        user.getFriends().add(friendId);
-        friend.getFriends().add(userId);
+        boolean alreadyFriend = user.getFriends().stream()
+                .anyMatch(f -> f.getUserId() == friendId);
 
-        log.info("Пользователь {} и {} стали друзьями", userId, friendId);
+        if (alreadyFriend) {
+            log.warn("Пользователь {} уже в друзьях у {}", friendId, userId);
+            throw new IllegalArgumentException("Этот пользователь уже в друзьях");
+        }
+
+        user.getFriends().add(new Friend(friendId, FriendshipStatus.CONFIRMED));
+
+        userStorage.updateUser(user);
+        log.info("Пользователь {} добавил в друзья {}", userId, friendId);
     }
 
     public void removeFriend(int userId, int friendId) {
         log.debug("Удаление друга {} у пользователя {}", friendId, userId);
         User user = userStorage.getUserById(userId);
-        User friend = userStorage.getUserById(friendId);
+        userStorage.getUserById(friendId);
 
-        user.getFriends().remove(friendId);
-        friend.getFriends().remove(userId);
+        user.getFriends().removeIf(f -> f.getUserId() == friendId);
 
-        log.info("Пользователь {} и {} перестали быть друзьями", userId, friendId);
+        userStorage.updateUser(user);
+        log.info("Пользователь {} удалил из друзей {}", userId, friendId);
     }
 
     public List<User> getFriends(int userId) {
         log.debug("Получение списка друзей пользователя {}", userId);
         User user = userStorage.getUserById(userId);
-        return userStorage.getUsersByIds(user.getFriends());
+        Set<Integer> confirmedFriendIds = user.getFriends().stream()
+                .filter(f -> f.getStatus() == FriendshipStatus.CONFIRMED)
+                .map(Friend::getUserId)
+                .collect(Collectors.toSet());
+        return userStorage.getUsersByIds(confirmedFriendIds);
     }
 
     public List<User> getCommonFriends(int userId, int otherId) {
         log.debug("Получение общих друзей пользователей {} и {}", userId, otherId);
         return userStorage.getCommonFriends(userId, otherId);
+    }
+
+    private void upsertFriend(User user, int friendId, FriendshipStatus status) {
+        user.getFriends().removeIf(f -> f.getUserId() == friendId);
+        user.getFriends().add(new Friend(friendId, status));
     }
 
     private void validateUser(User user) {
@@ -92,7 +116,7 @@ public class UserService {
             log.error("Некорректный логин: {}", user.getLogin());
             throw new IllegalArgumentException("Логин не может быть пустым и содержать пробелы");
         }
-        if (user.getBirthday() != null && user.getBirthday().isAfter(java.time.LocalDate.now())) {
+        if (user.getBirthday() != null && user.getBirthday().isAfter(LocalDate.now())) {
             log.error("Дата рождения в будущем: {}", user.getBirthday());
             throw new IllegalArgumentException("Дата рождения не может быть в будущем");
         }
