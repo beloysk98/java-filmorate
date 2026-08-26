@@ -14,6 +14,8 @@ import ru.yandex.practicum.filmorate.storage.user.UserStorage;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -49,13 +51,10 @@ public class FilmService {
         }
 
         if (film.getGenres() != null && !film.getGenres().isEmpty()) {
-            for (GenreDto genreDto : film.getGenres()) {
-                try {
-                    genreService.getGenreById(genreDto.getId());
-                } catch (NotFoundException e) {
-                    throw new NotFoundException("Жанр с id " + genreDto.getId() + " не найден");
-                }
-            }
+            Set<Integer> genreIds = film.getGenres().stream()
+                    .map(GenreDto::getId)
+                    .collect(Collectors.toSet());
+            genreService.validateGenresExist(genreIds);
         }
 
         Film created = filmStorage.createFilm(film);
@@ -74,7 +73,7 @@ public class FilmService {
 
     public void addLike(int filmId, int userId) {
         Film film = filmStorage.getFilmById(filmId);
-        userStorage.getUserById(userId);
+        checkUserExists(userId);
 
         if (!film.getLikes().add(userId)) {
             log.warn("Пользователь {} уже поставил лайк фильму {}", userId, filmId);
@@ -87,7 +86,7 @@ public class FilmService {
 
     public void removeLike(int filmId, int userId) {
         Film film = filmStorage.getFilmById(filmId);
-        userStorage.getUserById(userId);
+        checkUserExists(userId);
 
         film.getLikes().remove(userId);
 
@@ -101,6 +100,12 @@ public class FilmService {
         }
         log.info("Получение {} популярных фильмов", count);
         return filmStorage.getPopularFilms(count);
+    }
+
+    private void checkUserExists(int userId) {
+        if (!userStorage.userExists(userId)) {
+            throw new NotFoundException("Пользователь с id " + userId + " не найден");
+        }
     }
 
     private void validateFilm(Film film) {

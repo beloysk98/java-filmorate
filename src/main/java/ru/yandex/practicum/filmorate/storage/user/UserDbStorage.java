@@ -14,11 +14,7 @@ import ru.yandex.practicum.filmorate.model.User;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.*;
 
 @Component
 @RequiredArgsConstructor
@@ -30,7 +26,12 @@ public class UserDbStorage implements UserStorage {
     public List<User> getAllUsers() {
         String sql = "SELECT * FROM users";
         List<User> users = jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToUser(rs));
-        users.forEach(this::loadFriendsForUser);
+        Map<Integer, Set<Friend>> friendsMap = loadAllFriends();
+
+        for (User user : users) {
+            user.setFriends(friendsMap.getOrDefault(user.getId(), new HashSet<>()));
+        }
+
         return users;
     }
 
@@ -82,6 +83,55 @@ public class UserDbStorage implements UserStorage {
         return getUserById(user.getId());
     }
 
+    @Override
+    public boolean userExists(int id) {
+        String sql = "SELECT COUNT(*) FROM users WHERE user_id = ?";
+        Integer count = jdbcTemplate.queryForObject(sql, Integer.class, id);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public List<User> getUsersByIds(Set<Integer> ids) {
+        if (ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String sql = "SELECT * FROM users WHERE user_id IN (" +
+                ids.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")) + ")";
+        return jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToUser(rs));
+    }
+
+    @Override
+    public List<User> getCommonFriends(int userId, int otherId) {
+        String sql = "SELECT u.* FROM users u " +
+                "JOIN friendships f1 ON u.user_id = f1.friend_id " +
+                "JOIN friendships f2 ON u.user_id = f2.friend_id " +
+                "WHERE f1.user_id = ? AND f2.user_id = ? " +
+                "AND f1.status = 'CONFIRMED' AND f2.status = 'CONFIRMED'";
+        return jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToUser(rs), userId, otherId);
+    }
+
+    @Override
+    public List<User> getFriends(int userId) {
+        String sql = "SELECT u.* FROM users u " +
+                "JOIN friendships f ON u.user_id = f.friend_id " +
+                "WHERE f.user_id = ? AND f.status = 'CONFIRMED'";
+        return jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToUser(rs), userId);
+    }
+
+    private Map<Integer, Set<Friend>> loadAllFriends() {
+        String sql = "SELECT user_id, friend_id, status FROM friendships";
+        Map<Integer, Set<Friend>> result = new HashMap<>();
+        jdbcTemplate.query(sql, rs -> {
+            int userId = rs.getInt("user_id");
+            Friend friend = new Friend(
+                    rs.getInt("friend_id"),
+                    FriendshipStatus.valueOf(rs.getString("status"))
+            );
+            result.computeIfAbsent(userId, k -> new HashSet<>()).add(friend);
+        });
+        return result;
+    }
+
     private void updateFriendsForUser(User user) {
         String deleteSql = "DELETE FROM friendships WHERE user_id = ?";
         jdbcTemplate.update(deleteSql, user.getId());
@@ -97,31 +147,6 @@ public class UserDbStorage implements UserStorage {
                     .toList();
             jdbcTemplate.batchUpdate(insertSql, batchArgs);
         }
-    }
-
-    @Override
-    public boolean userExists(int id) {
-        String sql = "SELECT COUNT(*) FROM users WHERE user_id = ?";
-        Integer count = jdbcTemplate.queryForObject(sql, Integer.class, id);
-        return count != null && count > 0;
-    }
-
-    @Override
-    public List<User> getUsersByIds(Set<Integer> ids) {
-        if (ids.isEmpty()) {
-            return Collections.emptyList();
-        }
-        String sql = "SELECT * FROM users WHERE user_id IN (" +
-                ids.stream().map(String::valueOf).collect(Collectors.joining(",")) + ")";
-        return jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToUser(rs));
-    }
-
-    @Override
-    public List<User> getCommonFriends(int userId, int otherId) {
-        Set<Integer> userFriends = getFriendIds(userId);
-        Set<Integer> otherFriends = getFriendIds(otherId);
-        userFriends.retainAll(otherFriends);
-        return getUsersByIds(userFriends);
     }
 
     private User mapRowToUser(ResultSet rs) throws SQLException {
@@ -142,10 +167,5 @@ public class UserDbStorage implements UserStorage {
             return new Friend(friendId, status);
         }, user.getId());
         user.setFriends(new HashSet<>(friends));
-    }
-
-    private Set<Integer> getFriendIds(int userId) {
-        String sql = "SELECT friend_id FROM friendships WHERE user_id = ?";
-        return new HashSet<>(jdbcTemplate.queryForList(sql, Integer.class, userId));
     }
 }

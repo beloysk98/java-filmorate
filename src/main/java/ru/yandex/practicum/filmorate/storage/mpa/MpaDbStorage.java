@@ -28,6 +28,14 @@ public class MpaDbStorage implements MpaStorage {
         return mpas.stream().findFirst();
     }
 
+
+    @Override
+    public boolean existsById(int id) {
+        String sql = "SELECT COUNT(*) FROM mpa_ratings WHERE mpa_id = ?";
+        Integer count = jdbcTemplate.queryForObject(sql, Integer.class, id);
+        return count != null && count > 0;
+    }
+
     private MPA mapRowToMpa(ResultSet rs) throws SQLException {
         int id = rs.getInt("mpa_id");
         for (MPA mpa : MPA.values()) {

@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import ru.yandex.practicum.filmorate.exception.AlreadyFriendException;
 import ru.yandex.practicum.filmorate.model.Friend;
 import ru.yandex.practicum.filmorate.model.FriendshipStatus;
 import ru.yandex.practicum.filmorate.model.User;
@@ -11,8 +12,6 @@ import ru.yandex.practicum.filmorate.storage.user.UserStorage;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -67,7 +66,7 @@ public class UserService {
 
         if (alreadyFriend) {
             log.warn("Пользователь {} уже в друзьях у {}", friendId, userId);
-            throw new IllegalArgumentException("Этот пользователь уже в друзьях");
+            throw new AlreadyFriendException("Этот пользователь уже в друзьях");
         }
 
         user.getFriends().add(new Friend(friendId, FriendshipStatus.CONFIRMED));
@@ -89,22 +88,13 @@ public class UserService {
 
     public List<User> getFriends(int userId) {
         log.debug("Получение списка друзей пользователя {}", userId);
-        User user = userStorage.getUserById(userId);
-        Set<Integer> confirmedFriendIds = user.getFriends().stream()
-                .filter(f -> f.getStatus() == FriendshipStatus.CONFIRMED)
-                .map(Friend::getUserId)
-                .collect(Collectors.toSet());
-        return userStorage.getUsersByIds(confirmedFriendIds);
+        userStorage.getUserById(userId);
+        return userStorage.getFriends(userId);
     }
 
     public List<User> getCommonFriends(int userId, int otherId) {
         log.debug("Получение общих друзей пользователей {} и {}", userId, otherId);
         return userStorage.getCommonFriends(userId, otherId);
-    }
-
-    private void upsertFriend(User user, int friendId, FriendshipStatus status) {
-        user.getFriends().removeIf(f -> f.getUserId() == friendId);
-        user.getFriends().add(new Friend(friendId, status));
     }
 
     private void validateUser(User user) {

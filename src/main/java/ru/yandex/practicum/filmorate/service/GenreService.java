@@ -8,6 +8,7 @@ import ru.yandex.practicum.filmorate.model.Genre;
 import ru.yandex.practicum.filmorate.storage.genre.GenreStorage;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -25,6 +26,12 @@ public class GenreService {
         Genre genre = genreStorage.getGenreById(id)
                 .orElseThrow(() -> new NotFoundException("Жанр с id " + id + " не найден"));
         return toDto(genre);
+    }
+
+    public void validateGenresExist(Set<Integer> ids) {
+        if (!genreStorage.allGenresExist(ids)) {
+            throw new NotFoundException("Один или несколько жанров не найдены");
+        }
     }
 
     private GenreDto toDto(Genre genre) {

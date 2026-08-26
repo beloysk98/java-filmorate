@@ -9,4 +9,6 @@ public interface MpaStorage {
     List<MPA> getAllMpa();
 
     Optional<MPA> getMpaById(int id);
+
+    boolean existsById(int id);
 }

@@ -10,6 +10,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Component
 @RequiredArgsConstructor
@@ -27,6 +29,24 @@ public class GenreDbStorage implements GenreStorage {
         String sql = "SELECT genre_id, name FROM genres WHERE genre_id = ?";
         List<Genre> genres = jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToGenre(rs), id);
         return genres.stream().findFirst();
+    }
+
+    @Override
+    public boolean existsById(int id) {
+        String sql = "SELECT COUNT(*) FROM genres WHERE genre_id = ?";
+        Integer count = jdbcTemplate.queryForObject(sql, Integer.class, id);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public boolean allGenresExist(Set<Integer> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return true;
+        }
+        String sql = "SELECT COUNT(*) FROM genres WHERE genre_id IN (" +
+                ids.stream().map(String::valueOf).collect(Collectors.joining(",")) + ")";
+        Integer count = jdbcTemplate.queryForObject(sql, Integer.class);
+        return count != null && count == ids.size();
     }
 
     private Genre mapRowToGenre(ResultSet rs) throws SQLException {

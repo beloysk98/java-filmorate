@@ -10,25 +10,18 @@ import ru.yandex.practicum.filmorate.dto.GenreDto;
 import ru.yandex.practicum.filmorate.dto.MpaDto;
 import ru.yandex.practicum.filmorate.exception.NotFoundException;
 import ru.yandex.practicum.filmorate.model.Film;
-import ru.yandex.practicum.filmorate.model.MPA;
-import ru.yandex.practicum.filmorate.storage.genre.GenreDbStorage;
-import ru.yandex.practicum.filmorate.storage.mpa.MpaDbStorage;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Component
 @RequiredArgsConstructor
 @Primary
 public class FilmDbStorage implements FilmStorage {
     private final JdbcTemplate jdbcTemplate;
-    private final GenreDbStorage genreDbStorage;
-    private final MpaDbStorage mpaDbStorage;
 
     @Override
     public List<Film> getAllFilms() {
@@ -37,8 +30,8 @@ public class FilmDbStorage implements FilmStorage {
                 "FROM films f " +
                 "LEFT JOIN mpa_ratings m ON f.mpa_id = m.mpa_id";
         List<Film> films = jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToFilm(rs));
-        films.forEach(this::loadGenresForFilm);
-        films.forEach(this::loadLikesForFilm);
+        loadGenresForFilms(films);
+        loadLikesForFilms(films);
         return films;
     }
 
@@ -53,10 +46,9 @@ public class FilmDbStorage implements FilmStorage {
         if (films.isEmpty()) {
             throw new NotFoundException("Фильм с id " + id + " не найден");
         }
-        Film film = films.get(0);
-        loadGenresForFilm(film);
-        loadLikesForFilm(film);
-        return film;
+        loadGenresForFilms(films);
+        loadLikesForFilms(films);
+        return films.get(0);
     }
 
     @Override
@@ -75,8 +67,8 @@ public class FilmDbStorage implements FilmStorage {
         film.setId(keyHolder.getKey().intValue());
 
         updateGenresForFilm(film);
-        loadGenresForFilm(film);
-        loadLikesForFilm(film);
+        loadGenresForFilms(List.of(film));
+        loadLikesForFilms(List.of(film));
         return film;
     }
 
@@ -126,8 +118,8 @@ public class FilmDbStorage implements FilmStorage {
                 "ORDER BY likes_count DESC, f.film_id ASC " +
                 "LIMIT ?";
         List<Film> films = jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToFilm(rs), count);
-        films.forEach(this::loadGenresForFilm);
-        films.forEach(this::loadLikesForFilm);
+        loadGenresForFilms(films);
+        loadLikesForFilms(films);
         return films;
     }
 
@@ -141,31 +133,56 @@ public class FilmDbStorage implements FilmStorage {
 
         Integer mpaId = rs.getObject("mpa_id", Integer.class);
         if (mpaId != null) {
-            Optional<MPA> mpaOpt = mpaDbStorage.getMpaById(mpaId);
-            mpaOpt.ifPresent(mpa -> film.setMpa(new MpaDto(mpaId, mpa.getCode())));
+            film.setMpa(new MpaDto(mpaId, rs.getString("mpa_name")));
         }
         return film;
     }
 
-    private void loadGenresForFilm(Film film) {
-        String sql = "SELECT g.genre_id, g.name FROM film_genres fg " +
+    private void loadGenresForFilms(List<Film> films) {
+        if (films.isEmpty()) {
+            return;
+        }
+        String inClause = films.stream()
+                .map(f -> String.valueOf(f.getId()))
+                .collect(Collectors.joining(","));
+
+        String sql = "SELECT fg.film_id, g.genre_id, g.name FROM film_genres fg " +
                 "JOIN genres g ON fg.genre_id = g.genre_id " +
-                "WHERE fg.film_id = ? ORDER BY g.genre_id";
-        List<GenreDto> genres = jdbcTemplate.query(sql, (rs, rowNum) -> {
-            int genreId = rs.getInt("genre_id");
-            String name = rs.getString("name");
-            GenreDto dto = new GenreDto();
-            dto.setId(genreId);
-            dto.setName(name);
-            return dto;
-        }, film.getId());
-        film.setGenres(new LinkedHashSet<>(genres));
+                "WHERE fg.film_id IN (" + inClause + ") " +
+                "ORDER BY fg.film_id, g.genre_id";
+
+        Map<Integer, Set<GenreDto>> genresByFilmId = new HashMap<>();
+        jdbcTemplate.query(sql, rs -> {
+            int filmId = rs.getInt("film_id");
+            GenreDto dto = new GenreDto(rs.getInt("genre_id"), rs.getString("name"));
+            genresByFilmId.computeIfAbsent(filmId, k -> new LinkedHashSet<>()).add(dto);
+        });
+
+        for (Film film : films) {
+            film.setGenres(genresByFilmId.getOrDefault(film.getId(), new LinkedHashSet<>()));
+        }
     }
 
-    private void loadLikesForFilm(Film film) {
-        String sql = "SELECT user_id FROM likes WHERE film_id = ?";
-        List<Integer> userIds = jdbcTemplate.queryForList(sql, Integer.class, film.getId());
-        film.setLikes(new HashSet<>(userIds));
+    private void loadLikesForFilms(List<Film> films) {
+        if (films.isEmpty()) {
+            return;
+        }
+        String inClause = films.stream()
+                .map(f -> String.valueOf(f.getId()))
+                .collect(Collectors.joining(","));
+
+        String sql = "SELECT film_id, user_id FROM likes WHERE film_id IN (" + inClause + ")";
+
+        Map<Integer, Set<Integer>> likesByFilmId = new HashMap<>();
+        jdbcTemplate.query(sql, rs -> {
+            int filmId = rs.getInt("film_id");
+            int userId = rs.getInt("user_id");
+            likesByFilmId.computeIfAbsent(filmId, k -> new HashSet<>()).add(userId);
+        });
+
+        for (Film film : films) {
+            film.setLikes(likesByFilmId.getOrDefault(film.getId(), new HashSet<>()));
+        }
     }
 
     private void updateGenresForFilm(Film film) {
