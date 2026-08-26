@@ -37,4 +37,11 @@ public class GlobalExceptionHandler {
         log.error("Внутренняя ошибка сервера: {}", e.getMessage(), e);
         return new ErrorResponse("Внутренняя ошибка сервера", e.getMessage());
     }
+
+    @ExceptionHandler(AlreadyFriendException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleAlreadyFriendException(AlreadyFriendException e) {
+        log.error("Ошибка дружбы: {}", e.getMessage());
+        return new ErrorResponse("Ошибка дружбы", e.getMessage());
+    }
 }

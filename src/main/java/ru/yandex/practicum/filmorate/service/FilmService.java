@@ -2,7 +2,11 @@ package ru.yandex.practicum.filmorate.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import ru.yandex.practicum.filmorate.dto.GenreDto;
+import ru.yandex.practicum.filmorate.dto.MpaDto;
+import ru.yandex.practicum.filmorate.exception.NotFoundException;
 import ru.yandex.practicum.filmorate.exception.ValidationException;
 import ru.yandex.practicum.filmorate.model.Film;
 import ru.yandex.practicum.filmorate.storage.film.FilmStorage;
@@ -10,13 +14,19 @@ import ru.yandex.practicum.filmorate.storage.user.UserStorage;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class FilmService {
+    @Qualifier("filmDbStorage")
     private final FilmStorage filmStorage;
+    @Qualifier("userDbStorage")
     private final UserStorage userStorage;
+    private final GenreService genreService;
+    private final MpaService mpaService;
     private static final int MAX_DESCRIPTION_LENGTH = 200;
 
     public Film getFilmById(int id) {
@@ -31,6 +41,22 @@ public class FilmService {
 
     public Film createFilm(Film film) {
         validateFilm(film);
+
+        if (film.getMpa() != null) {
+            int mpaId = film.getMpa().getId();
+            MpaDto existingMpa = mpaService.getMpaById(mpaId);
+            if (existingMpa == null) {
+                throw new NotFoundException("MPA с id " + mpaId + " не найден");
+            }
+        }
+
+        if (film.getGenres() != null && !film.getGenres().isEmpty()) {
+            Set<Integer> genreIds = film.getGenres().stream()
+                    .map(GenreDto::getId)
+                    .collect(Collectors.toSet());
+            genreService.validateGenresExist(genreIds);
+        }
+
         Film created = filmStorage.createFilm(film);
         log.info("Создан фильм: id={}", created.getId());
         log.debug("film={}", created);
@@ -47,25 +73,24 @@ public class FilmService {
 
     public void addLike(int filmId, int userId) {
         Film film = filmStorage.getFilmById(filmId);
-        userStorage.getUserById(userId);
+        checkUserExists(userId);
 
         if (!film.getLikes().add(userId)) {
             log.warn("Пользователь {} уже поставил лайк фильму {}", userId, filmId);
             throw new ValidationException("Пользователь уже поставил лайк этому фильму");
         }
 
+        filmStorage.updateFilm(film);
         log.info("Пользователь {} поставил лайк фильму {}", userId, filmId);
     }
 
     public void removeLike(int filmId, int userId) {
         Film film = filmStorage.getFilmById(filmId);
-        userStorage.getUserById(userId);
+        checkUserExists(userId);
 
-        if (!film.getLikes().remove(userId)) {
-            log.warn("Пользователь {} не ставил лайк фильму {}", userId, filmId);
-            throw new ValidationException("Пользователь не ставил лайк этому фильму");
-        }
+        film.getLikes().remove(userId);
 
+        filmStorage.updateFilm(film);
         log.info("Пользователь {} удалил лайк фильму {}", userId, filmId);
     }
 
@@ -75,6 +100,12 @@ public class FilmService {
         }
         log.info("Получение {} популярных фильмов", count);
         return filmStorage.getPopularFilms(count);
+    }
+
+    private void checkUserExists(int userId) {
+        if (!userStorage.userExists(userId)) {
+            throw new NotFoundException("Пользователь с id " + userId + " не найден");
+        }
     }
 
     private void validateFilm(Film film) {

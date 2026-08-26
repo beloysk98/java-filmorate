@@ -20,4 +20,5 @@ public interface UserStorage {
 
     List<User> getCommonFriends(int userId, int otherId);
 
+    List<User> getFriends(int userId);
 }
